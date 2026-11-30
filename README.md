@@ -106,6 +106,7 @@ Response (201): `pendingFees` is calculated as `15000.00`.
 
 
 out put link :
-C:\Users\CHANDANA\OneDrive\Pictures\Screenshots\Screenshot 2026-11-30 214749.png
+<img width="1918" height="912" alt="Screenshot 2026-11-30 214749" src="https://github.com/user-attachments/assets/f3af7475-18bb-4718-9f3d-82d9bcd9c69e" />
+
 host link:
 http://localhost:8080/  

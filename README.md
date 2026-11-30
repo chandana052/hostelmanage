@@ -98,3 +98,12 @@ Response (201): `pendingFees` is calculated as `15000.00`.
 - [ ] Screenshots in `docs/screenshots/`: UI table, add form, each report, MySQL rows (`SELECT * FROM HostelStudents;`), a Postman/curl run
 - [ ] Meaningful Git commits (`git init`, `git add .`, `git commit -m "..."`)
 - [ ] Update DB credentials in `application.properties` for the lab machine
+
+
+
+
+
+
+
+out put link :
+C:\Users\CHANDANA\OneDrive\Pictures\Screenshots\Screenshot 2026-11-30 214749.png

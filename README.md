@@ -114,3 +114,13 @@ Response (201): `pendingFees` is calculated as `15000.00`.
 - [ ] Add screenshots of MySQL rows (`SELECT * FROM HostelStudents;`) and a Postman/curl run
 - [ ] Meaningful Git commits (`git init`, `git add .`, `git commit -m "..."`)
 - [ ] Update DB credentials in `application.properties` for the lab machine
+
+
+
+
+
+
+
+
+
+DEPLOYMENT LINK : https://hostelmanage-production-e575305b.up.railway.app/

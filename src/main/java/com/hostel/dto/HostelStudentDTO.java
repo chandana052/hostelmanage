@@ -16,6 +16,7 @@ public class HostelStudentDTO {
 
     @NotBlank(message = "Student name is required")
     @Size(max = 100, message = "Student name must be at most 100 characters")
+    @Pattern(regexp = "^[\\p{L}]+(?:[ '-][\\p{L}]+)*$", message = "Student name must contain letters only (spaces, hyphens and apostrophes are allowed)")
     private String studentName;
 
     @NotBlank(message = "Room number is required")

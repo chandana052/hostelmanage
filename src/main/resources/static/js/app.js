@@ -1,9 +1,10 @@
-/* Hostel register - Vanilla JS front end for /api/v1/hostelstudents */
+﻿/* Hostel register - Vanilla JS front end for /api/v1/hostelstudents */
 (function () {
     'use strict';
 
     var API = '/api/v1/hostelstudents';
-    var ROOM_PATTERN = /^[A-Za-z]{0,2}-?\d{1,4}$/;
+    var ROOM_COUNT = 50;
+    var ROOM_CAPACITY = 4;
     var money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 
     var all = [];                 // every student from the server
@@ -11,10 +12,39 @@
     var term = '';                // search text
     var pendingDelete = [];       // ids waiting for delete confirmation
     var report = null;            // last generated report
+    var allotRoom = null;
 
     var $ = function (id) { return document.getElementById(id); };
-    var studentModal = new bootstrap.Modal($('studentModal'));
-    var deleteModal = new bootstrap.Modal($('deleteModal'));
+    // Bootstrap is loaded from a CDN. Keep the app usable when that CDN is
+    // blocked or unavailable: room rendering and allotment should not depend
+    // on the optional modal/toast JavaScript library.
+    function modalFor(element) {
+        if (window.bootstrap && window.bootstrap.Modal) {
+            return new window.bootstrap.Modal(element);
+        }
+        var fallback = {
+            show: function () {
+                element.style.display = 'block';
+                element.classList.add('show');
+                element.removeAttribute('aria-hidden');
+                element.setAttribute('aria-modal', 'true');
+                element.setAttribute('role', 'dialog');
+            },
+            hide: function () {
+                element.style.display = 'none';
+                element.classList.remove('show');
+                element.setAttribute('aria-hidden', 'true');
+                element.removeAttribute('aria-modal');
+            }
+        };
+        element.querySelectorAll('[data-bs-dismiss="modal"]').forEach(function (button) {
+            button.addEventListener('click', fallback.hide);
+        });
+        return fallback;
+    }
+    var studentModal = modalFor($('studentModal'));
+    var deleteModal = modalFor($('deleteModal'));
+    var allotModal = modalFor($('allotModal'));
 
     // ------------------------------------------------------------ API helper
     async function request(url, options) {
@@ -61,7 +91,15 @@
             '</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button></div>';
         $('toastHost').appendChild(el);
         el.addEventListener('hidden.bs.toast', function () { el.remove(); });
-        new bootstrap.Toast(el, { delay: 4500 }).show();
+        if (window.bootstrap && window.bootstrap.Toast) {
+            new window.bootstrap.Toast(el, { delay: 4500 }).show();
+        } else {
+            el.classList.add('show');
+            window.setTimeout(function () {
+                el.classList.remove('show');
+                el.remove();
+            }, 4500);
+        }
     }
 
     function roomCell(room) { return '<span class="room-tag">' + esc(room) + '</span>'; }
@@ -77,11 +115,31 @@
         document.querySelectorAll('[data-nav]').forEach(function (b) {
             b.classList.toggle('active', b.dataset.nav === view);
         });
+        $('viewDashboard').classList.toggle('d-none', view !== 'dashboard');
         $('viewStudents').classList.toggle('d-none', view !== 'students');
+        $('viewRooms').classList.toggle('d-none', view !== 'rooms');
         $('viewReports').classList.toggle('d-none', view !== 'reports');
         window.scrollTo(0, 0);
     }
 
+    function renderDashboard() {
+        $('dashResidents').textContent = all.length;
+        $('dashRooms').textContent = new Set(all.map(function (s) { return s.roomNumber; })).size;
+        $('dashCollected').textContent = money.format(sum(all, 'feesPaid'));
+        $('dashPending').textContent = money.format(sum(all, 'pendingFees'));
+        var recent = all.slice().sort(function (a, b) {
+            return String(b.admissionDate).localeCompare(String(a.admissionDate));
+        }).slice(0, 5);
+        $('dashboardRecentBody').innerHTML = recent.map(function (s) {
+            return '<tr><td class="num">' + esc(s.studentId) + '</td>' +
+                '<td class="fw-semibold">' + esc(s.studentName) + '</td>' +
+                '<td>' + roomCell(s.roomNumber) + '</td>' +
+                '<td>' + esc(fmtDate(s.admissionDate)) + '</td>' +
+                '<td class="text-end">' + pendingCell(s) + '</td></tr>';
+        }).join('');
+        $('dashboardEmpty').classList.toggle('d-none', recent.length > 0);
+        $('dashboardEmpty').innerHTML = '<strong>No student registrations yet</strong>Register a student to see hostel activity here.';
+    }
     // -------------------------------------------------------- students view
     function renderStats() {
         var paid = sum(all, 'feesPaid');
@@ -119,7 +177,7 @@
             empty.classList.remove('d-none');
             empty.innerHTML = all.length
                 ? '<strong>No matching students</strong>Try a different name, room or ID.'
-                : '<strong>No students yet</strong>Use "Add student" to register the first resident.';
+                : '<strong>No students yet</strong>Use "Register student" to add the first resident.';
         } else {
             empty.classList.add('d-none');
             $('tableBody').innerHTML = rows.map(function (s) {
@@ -159,8 +217,91 @@
             var ids = new Set(all.map(function (s) { return s.studentId; }));
             selected.forEach(function (id) { if (!ids.has(id)) { selected.delete(id); } });
             renderStats();
+            renderDashboard();
             renderTable();
+            renderRooms();
+        } catch (e) {
+            // The room inventory is fixed, so keep it visible even when the
+            // student API is temporarily unavailable (for example during a
+            // cold start on a hosted instance). Allotment will work once the
+            // API responds and registered students can be loaded.
+            renderRooms();
+            renderDashboard();
+            toast(e.message, 'danger');
+        }
+    }
+
+    function roomOccupants(room) {
+        return all.filter(function (s) { return Number(s.roomNumber) === room; });
+    }
+
+    function populateRoomOptions(currentRoom) {
+        var select = $('roomNumber');
+        var options = ['<option value="">Choose an available room</option>'];
+        for (var room = 1; room <= ROOM_COUNT; room++) {
+            var count = roomOccupants(room).length;
+            if (count < ROOM_CAPACITY || Number(currentRoom) === room) {
+                options.push('<option value="' + room + '">Room ' + room + ' Â· ' + count + '/' + ROOM_CAPACITY + ' beds used</option>');
+            }
+        }
+        select.innerHTML = options.join('');
+    }
+
+    function renderRooms() {
+        var occupied = 0;
+        var html = [];
+        for (var room = 1; room <= ROOM_COUNT; room++) {
+            var occupants = roomOccupants(room);
+            var count = occupants.length;
+            var status = count === 0 ? 'available' : (count >= ROOM_CAPACITY ? 'full' : 'partial');
+            if (count) { occupied++; }
+            html.push('<article class="room-card ' + status + '">' +
+                '<div class="room-card-head"><span class="room-number">Room ' + room + '</span>' +
+                '<span class="room-status ' + status + '">' + (status === 'available' ? 'Available' : status === 'full' ? 'Full' : 'Open beds') + '</span></div>' +
+                '<div class="room-occupancy">' + count + ' of ' + ROOM_CAPACITY + ' beds occupied</div>' +
+                '<div class="room-progress" role="progressbar" aria-valuenow="' + Math.min(count, ROOM_CAPACITY) + '" aria-valuemin="0" aria-valuemax="' + ROOM_CAPACITY + '"><div class="room-progress-fill" style="width:' + (Math.min(count, ROOM_CAPACITY) * 25) + '%"></div></div>' +
+                '<div class="room-people">' + (count ? occupants.map(function (s) {
+                    return '<div class="room-student"><i class="bi bi-person-circle"></i><span>' + esc(s.studentName) + '</span><small>#' + esc(s.studentId) + '</small></div>';
+                }).join('') : '<div class="room-empty">No students assigned yet</div>') + '</div>' +
+                '<button type="button" class="btn btn-sm ' + (count >= ROOM_CAPACITY ? 'btn-outline-secondary' : 'btn-outline-brand') + ' room-allot-btn" data-room="' + room + '" ' + (count >= ROOM_CAPACITY ? 'disabled' : '') + '>' +
+                '<i class="bi bi-person-plus-fill me-1"></i>' + (count >= ROOM_CAPACITY ? 'Room full' : 'Allot student') + '</button></article>');
+        }
+        $('roomGrid').innerHTML = html.join('');
+        $('roomSummary').textContent = occupied + ' / ' + ROOM_COUNT;
+        if ($('studentModal').classList.contains('show')) {
+            var selectedRoom = $('roomNumber').value;
+            populateRoomOptions(selectedRoom);
+            $('roomNumber').value = selectedRoom;
+        }
+    }
+
+    function openAllot(room) {
+        allotRoom = room;
+        var occupants = roomOccupants(room);
+        $('allotRoomHint').textContent = 'Room ' + room + ' has ' + occupants.length + ' of ' + ROOM_CAPACITY + ' beds occupied.';
+        $('allotStudent').innerHTML = '<option value="">Choose a student</option>' + all.map(function (s) {
+            return '<option value="' + s.studentId + '">' + esc(s.studentName) + ' Â· #' + s.studentId + ' Â· Room ' + esc(s.roomNumber) + '</option>';
+        }).join('');
+        $('btnAllot').disabled = occupants.length >= ROOM_CAPACITY || all.length === 0;
+        allotModal.show();
+    }
+
+    async function saveAllotment(evt) {
+        evt.preventDefault();
+        var id = Number($('allotStudent').value);
+        var student = all.find(function (s) { return s.studentId === id; });
+        if (!student) { toast('Select a registered student first.', 'danger'); return; }
+        $('btnAllot').disabled = true;
+        try {
+            await request(API + '/' + id, { method: 'PUT', body: JSON.stringify({
+                studentName: student.studentName, roomNumber: String(allotRoom), admissionDate: student.admissionDate,
+                totalFees: student.totalFees, feesPaid: student.feesPaid
+            }) });
+            allotModal.hide();
+            toast(student.studentName + ' allotted to Room ' + allotRoom + '.');
+            await loadAll();
         } catch (e) { toast(e.message, 'danger'); }
+        finally { $('btnAllot').disabled = false; }
     }
 
     // ------------------------------------------------------------ add / edit
@@ -185,8 +326,12 @@
     function validateForm() {
         clearErrors();
         var ok = true;
-        if (!$('studentName').value.trim()) { showError('studentName', "Enter the student's name."); ok = false; }
-        if (!ROOM_PATTERN.test($('roomNumber').value.trim())) { showError('roomNumber', 'Use a format like 101, A101 or A-101.'); ok = false; }
+        var name = $('studentName').value.trim();
+        if (!name) { showError('studentName', "Enter the student's name."); ok = false; }
+        else if (!/^[\p{L}]+(?:[ '-][\p{L}]+)*$/u.test(name)) {
+            showError('studentName', 'Use letters only. Spaces, hyphens and apostrophes are allowed.'); ok = false;
+        }
+        if (!$('roomNumber').value) { showError('roomNumber', 'Choose a room with an available bed.'); ok = false; }
         if (!$('admissionDate').value) { showError('admissionDate', 'Pick the admission date.'); ok = false; }
 
         var totalRaw = $('totalFees').value, paidRaw = $('feesPaid').value;
@@ -201,8 +346,9 @@
         $('studentForm').reset();
         clearErrors();
         $('studentId').value = '';
-        $('studentModalTitle').textContent = 'Add student';
-        $('btnSave').textContent = 'Save student';
+        populateRoomOptions('');
+        $('studentModalTitle').textContent = 'Register student';
+        $('btnSave').textContent = 'Register student';
         updatePendingPreview();
         studentModal.show();
     }
@@ -213,6 +359,7 @@
             clearErrors();
             $('studentId').value = s.studentId;
             $('studentName').value = s.studentName;
+            populateRoomOptions(s.roomNumber);
             $('roomNumber').value = s.roomNumber;
             $('admissionDate').value = s.admissionDate;
             $('totalFees').value = s.totalFees;
@@ -245,6 +392,7 @@
             await loadAll();
         } catch (e) {
             if (e.fields) { Object.keys(e.fields).forEach(function (f) { showError(f, e.fields[f]); }); }
+            renderDashboard();
             toast(e.message, 'danger');
         } finally {
             $('btnSave').disabled = false;
@@ -288,19 +436,27 @@
         var ids = pendingDelete.slice();
         $('btnConfirmDelete').disabled = true;
 
-        var results = await Promise.allSettled(ids.map(function (id) {
-            return request(API + '/' + id, { method: 'DELETE' });
-        }));
-        var ok = results.filter(function (r) { return r.status === 'fulfilled'; }).length;
-        var failed = ids.length - ok;
+        try {
+            var results = await Promise.allSettled(ids.map(function (id) {
+                return request(API + '/' + id, { method: 'DELETE' });
+            }));
+            var ok = results.filter(function (r) { return r.status === 'fulfilled'; }).length;
+            var failed = ids.length - ok;
 
-        deleteModal.hide();
-        ids.forEach(function (id) { selected.delete(id); });
-        pendingDelete = [];
-
-        if (ok) { toast(ok === 1 ? 'Student deleted.' : ok + ' students deleted.'); }
-        if (failed) { toast(failed + ' deletion(s) failed. Please try again.', 'danger'); }
-        await loadAll();
+            ids.forEach(function (id, i) {
+                if (results[i].status === 'fulfilled') { selected.delete(id); }
+            });
+            if (ok) { toast(ok === 1 ? 'Student deleted.' : ok + ' students deleted.'); }
+            if (failed) { toast(failed + ' deletion(s) failed. Check the server response and try again.', 'danger'); }
+            pendingDelete = ids.filter(function (id, i) { return results[i].status === 'rejected'; });
+            if (!pendingDelete.length) { deleteModal.hide(); }
+            await loadAll();
+        } catch (e) {
+            // Surface unexpected failures instead of leaving the delete dialog silently stuck.
+            toast(e && e.message ? e.message : 'Could not delete the selected student(s).', 'danger');
+        } finally {
+            $('btnConfirmDelete').disabled = !$('deleteAck').checked;
+        }
     }
 
     // --------------------------------------------------------------- reports
@@ -323,7 +479,7 @@
         } else if (t === 'room') {
             var room = $('reportRoom').value.trim();
             if (!room) { toast('Enter a room number first.', 'danger'); return; }
-            if (!ROOM_PATTERN.test(room)) { toast('Use a room format like 101, A101 or A-101.', 'danger'); return; }
+            if (!/^([1-9]|[1-4][0-9]|50)$/.test(room)) { toast('Choose a room from 1 to 50.', 'danger'); return; }
             url = API + '/reports/room?roomNo=' + encodeURIComponent(room);
             title = 'Room occupants'; params = 'Room ' + room.toUpperCase();
         } else {
@@ -420,8 +576,25 @@
         b.addEventListener('click', function () { navigate(b.dataset.nav); });
     });
 
+    $('studentName').addEventListener('input', function (e) {
+        var input = e.target;
+        var cursor = input.selectionStart;
+        var cleanBeforeCursor = input.value.slice(0, cursor).replace(/\p{N}/gu, '');
+        var cleaned = input.value.replace(/\p{N}/gu, '');
+        if (cleaned !== input.value) {
+            input.value = cleaned;
+            var nextCursor = cleanBeforeCursor.length;
+            input.setSelectionRange(nextCursor, nextCursor);
+        }
+    });
     $('btnAdd').addEventListener('click', openAdd);
+    $('btnDashboardAdd').addEventListener('click', openAdd);
     $('studentForm').addEventListener('submit', saveStudent);
+    $('allotForm').addEventListener('submit', saveAllotment);
+    $('roomGrid').addEventListener('click', function (e) {
+        var btn = e.target.closest('.room-allot-btn');
+        if (btn && !btn.disabled) { openAllot(Number(btn.dataset.room)); }
+    });
     ['totalFees', 'feesPaid'].forEach(function (f) { $(f).addEventListener('input', updatePendingPreview); });
 
     $('searchBox').addEventListener('input', function (e) { term = e.target.value; renderTable(); });

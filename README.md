@@ -1,7 +1,22 @@
-# Hostel Management System
+﻿# Hostel Management System
 
 Spring Boot REST API + Bootstrap 5 / Vanilla JavaScript frontend, backed by MySQL (Spring Data JPA).
 
+## Screenshots
+
+| Screen | Preview |
+|---|---|
+| Hostel dashboard | ![Hostel dashboard](docs/screenshots/dashboard.png) |
+| Student records | ![Student records](docs/screenshots/student-records.png) |
+| Student registration form | ![Student registration form](docs/screenshots/student-registration-form.png) |
+| Room allotment | ![Room allotment](docs/screenshots/room-allotment.png) |
+| Allot student dialog | ![Allot student dialog](docs/screenshots/allot-student-dialog.png) |
+| Reports overview | ![Reports overview](docs/screenshots/reports-overview.png) |
+| All students report | ![All students report](docs/screenshots/all-students-report.png) |
+| Pending fees report | ![Pending fees report](docs/screenshots/pending-fees-report.png) |
+| Room occupants report | ![Room occupants report](docs/screenshots/room-occupants-report.png) |
+| Admissions report | ![Admissions report](docs/screenshots/admissions-report.png) |
+| Printable report | ![Printable report](docs/screenshots/printable-report.png) |
 ```
 Browser (static/index.html + app.js, fetch API)
    -> HostelController   (REST, /api/v1/hostelstudents)
@@ -18,7 +33,7 @@ Browser (static/index.html + app.js, fetch API)
 ## Run with MySQL
 1. Start MySQL. The database `hostel_db` is created automatically.
 2. Set your credentials, either by editing `src/main/resources/application.properties`
-   or with environment variables (defaults: `root` / `root`):
+   or with environment variables (set `DB_USERNAME` and `DB_PASSWORD` for your MySQL account):
    ```
    DB_USERNAME=root
    DB_PASSWORD=your_password
@@ -95,18 +110,7 @@ Response (201): `pendingFees` is calculated as `15000.00`.
 - Success and error toasts for every action
 
 ## Submission checklist
-- [ ] Screenshots in `docs/screenshots/`: UI table, add form, each report, MySQL rows (`SELECT * FROM HostelStudents;`), a Postman/curl run
+- [x] Add updated UI screenshots to `docs/screenshots/`
+- [ ] Add screenshots of MySQL rows (`SELECT * FROM HostelStudents;`) and a Postman/curl run
 - [ ] Meaningful Git commits (`git init`, `git add .`, `git commit -m "..."`)
 - [ ] Update DB credentials in `application.properties` for the lab machine
-
-
-
-
-
-
-
-out put link :
-<img width="1918" height="912" alt="Screenshot 2026-11-30 214749" src="https://github.com/user-attachments/assets/f3af7475-18bb-4718-9f3d-82d9bcd9c69e" />
-
-host link:
-http://localhost:8080/  
